@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnv } from "@/env";
 import { verifyWebhookSignature } from "@/infra/whatsapp/webhook-verify";
+import { parseIncomingMessage } from "@/core/bot/parse-incoming-message";
 import {
   applyEvent,
   getSession,
@@ -48,40 +49,12 @@ export async function POST(req: NextRequest): Promise<Response> {
     return NextResponse.json({ ok: true });
   }
 
-  const msg = (
-    body as {
-      entry?: Array<{
-        changes?: Array<{
-          value?: { messages?: Array<Record<string, unknown>> };
-        }>;
-      }>;
-    }
-  )?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
-  if (!msg) return NextResponse.json({ ok: true });
+  const incoming = parseIncomingMessage(body);
+  if (!incoming) return NextResponse.json({ ok: true });
 
-  const phone = String(msg.from ?? "");
-  if (!phone) return NextResponse.json({ ok: true });
-
-  const type = msg.type as string;
-  let raw_input = "";
-  if (type === "text") {
-    raw_input = String(((msg.text as { body?: string }).body) ?? "");
-  } else if (type === "interactive") {
-    const interactive = msg.interactive as {
-      type?: string;
-      list_reply?: { id?: string };
-      button_reply?: { id?: string };
-    };
-    if (interactive.type === "list_reply") {
-      raw_input = interactive.list_reply?.id ?? "";
-    } else if (interactive.type === "button_reply") {
-      raw_input = interactive.button_reply?.id ?? "";
-    }
-  } else {
-    raw_input = String((msg[type] as { body?: string })?.body ?? "");
-  }
-
-  await withPhoneLock(phone, () => processMessage(phone, raw_input));
+  await withPhoneLock(incoming.phone, () =>
+    processMessage(incoming.phone, incoming.rawInput),
+  );
   return NextResponse.json({ ok: true });
 }
 

@@ -31,22 +31,37 @@ export default function DeliveryZonesPage() {
     load();
   }, []);
 
+  // Colapsa el patrón repetido fetch → leer error → setError de las 4
+  // acciones CRUD de abajo. Devuelve si la request fue exitosa.
+  async function submitAction(
+    request: () => Promise<Response>,
+    fallbackMessage: string,
+  ): Promise<boolean> {
+    const r = await request();
+    if (!r.ok) {
+      const d = await r.json();
+      setError(d.error?.message ?? fallbackMessage);
+      return false;
+    }
+    return true;
+  }
+
   async function addZone() {
     setError(null);
     if (!newZoneName || !newZoneCost) {
       setError("Nombre y costo requeridos");
       return;
     }
-    const r = await fetch("/api/delivery-zones", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: newZoneName, cost: newZoneCost }),
-    });
-    if (!r.ok) {
-      const d = await r.json();
-      setError(d.error?.message ?? "Error creando zona");
-      return;
-    }
+    const ok = await submitAction(
+      () =>
+        fetch("/api/delivery-zones", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: newZoneName, cost: newZoneCost }),
+        }),
+      "Error creando zona",
+    );
+    if (!ok) return;
     setNewZoneName("");
     setNewZoneCost("");
     load();
@@ -54,37 +69,39 @@ export default function DeliveryZonesPage() {
 
   async function deleteZone(id: string) {
     if (!confirm("¿Borrar zona y todas sus colonias?")) return;
-    await fetch(`/api/delivery-zones/${id}`, { method: "DELETE" });
-    load();
+    setError(null);
+    const ok = await submitAction(
+      () => fetch(`/api/delivery-zones/${id}`, { method: "DELETE" }),
+      "Error borrando zona",
+    );
+    if (ok) load();
   }
 
   async function addColonia(zoneId: string) {
     const name = newColonia[zoneId];
     if (!name) return;
     setError(null);
-    const r = await fetch("/api/delivery-zones/colonias", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, zoneId }),
-    });
-    if (!r.ok) {
-      const d = await r.json();
-      setError(d.error?.message ?? "Error creando colonia");
-      return;
-    }
+    const ok = await submitAction(
+      () =>
+        fetch("/api/delivery-zones/colonias", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, zoneId }),
+        }),
+      "Error creando colonia",
+    );
+    if (!ok) return;
     setNewColonia({ ...newColonia, [zoneId]: "" });
     load();
   }
 
   async function deleteColonia(id: string) {
     setError(null);
-    const r = await fetch(`/api/delivery-zones/colonias/${id}`, { method: "DELETE" });
-    if (!r.ok) {
-      const d = await r.json();
-      setError(d.error?.message ?? "Error eliminando colonia");
-      return;
-    }
-    load();
+    const ok = await submitAction(
+      () => fetch(`/api/delivery-zones/colonias/${id}`, { method: "DELETE" }),
+      "Error eliminando colonia",
+    );
+    if (ok) load();
   }
 
   return (

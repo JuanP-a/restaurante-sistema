@@ -11,6 +11,16 @@ import {
 import { Button } from "@/ui/Button";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { Input, Textarea } from "@/ui/Input";
+import { addItemToCart, calculateCartSubtotal, removeItemFromCart } from "@/core/order/cart";
+import { validateNewOrder, type ValidationError } from "@/core/order/validate";
+
+const VALIDATION_MESSAGES: Record<ValidationError["kind"], string> = {
+  "no-items": "Agrega productos al carrito",
+  "missing-phone": "Falta teléfono del cliente",
+  "missing-address": "Falta dirección de entrega",
+  "missing-zona": "Selecciona colonia o captura costo manual",
+  "invalid-quantity": "Cantidad inválida",
+};
 
 export default function NewOrderPage() {
   const router = useRouter();
@@ -50,35 +60,11 @@ export default function NewOrderPage() {
   }, []);
 
   function addToCart(p: Product): void {
-    setCart((prev) => {
-      const idx = prev.findIndex(
-        (i) =>
-          i.productId === p.id && i.extras.length === 0 && i.removed.length === 0,
-      );
-      if (idx >= 0) {
-        const copy = [...prev];
-        const existing = copy[idx];
-        if (existing) {
-          copy[idx] = { ...existing, quantity: existing.quantity + 1 };
-        }
-        return copy;
-      }
-      return [
-        ...prev,
-        {
-          productId: p.id,
-          name: p.name,
-          basePrice: p.basePrice,
-          quantity: 1,
-          extras: [],
-          removed: [],
-        },
-      ];
-    });
+    setCart((prev) => addItemToCart(prev, p));
   }
 
   function removeFromCart(idx: number): void {
-    setCart((prev) => prev.filter((_, i) => i !== idx));
+    setCart((prev) => removeItemFromCart(prev, idx));
   }
 
   const filteredProducts = useMemo(
@@ -91,17 +77,7 @@ export default function NewOrderPage() {
     [products, activeCategory, search],
   );
 
-  const subtotal = useMemo(
-    () =>
-      cart.reduce(
-        (s, i) =>
-          s +
-          Number(i.basePrice) * i.quantity +
-          i.extras.reduce((e, x) => e + Number(x.price), 0) * i.quantity,
-        0,
-      ),
-    [cart],
-  );
+  const subtotal = useMemo(() => calculateCartSubtotal(cart), [cart]);
   const selectedColonia = colonias.find((c) => c.id === coloniaId);
   const deliveryCost = useMemo(
     () =>
@@ -116,20 +92,16 @@ export default function NewOrderPage() {
 
   async function submit(): Promise<void> {
     setError(null);
-    if (cart.length === 0) {
-      setError("Agrega productos al carrito");
-      return;
-    }
-    if (!phone.trim()) {
-      setError("Falta teléfono del cliente");
-      return;
-    }
-    if (serviceType === "delivery" && !address.trim()) {
-      setError("Falta dirección de entrega");
-      return;
-    }
-    if (serviceType === "delivery" && !coloniaId && !overrideCost) {
-      setError("Selecciona colonia o captura costo manual");
+    const validation = validateNewOrder({
+      items: cart.map((i) => ({ quantity: i.quantity })),
+      customerPhone: phone,
+      serviceType,
+      deliveryAddress: serviceType === "delivery" ? address : undefined,
+      deliveryColoniaId: coloniaId || undefined,
+      deliveryCostOverride: overrideCost || undefined,
+    });
+    if (!validation.ok) {
+      setError(VALIDATION_MESSAGES[validation.error.kind]);
       return;
     }
     setSubmitting(true);
